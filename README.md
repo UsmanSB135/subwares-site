@@ -27,3 +27,4 @@ owner: everything, users, custom CSS. admin: edit and publish. editor: save draf
 
 ## Tests
 `npm test` (API) and `node test/e2e.mjs` (browser, needs Playwright).
+# trigger rebuild 
