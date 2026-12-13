@@ -1,0 +1,4 @@
+JWT_SECRET=change-me-to-a-long-random-string
+SETUP_CODE=choose-a-private-code
+RESEND_API_KEY=re_xxxxxxxx
+MAIL_FROM=Subwares <no-reply@subwares.com>

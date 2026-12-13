@@ -1,0 +1,14 @@
+name = "subwares-home"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "subwares-home"
+database_id = "b1fa078c-5218-4e96-a6bf-55ac6d562ba8"
