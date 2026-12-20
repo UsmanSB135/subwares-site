@@ -1,5 +1,6 @@
 import { SEED } from './seed.js';
 import { rid } from './util.js';
+import { runUpgrades } from './upgrade.js';
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT, role TEXT NOT NULL, pass_hash TEXT NOT NULL, salt TEXT NOT NULL, disabled INTEGER DEFAULT 0, created INTEGER, last_login INTEGER)`,
   `CREATE TABLE IF NOT EXISTS resets (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER DEFAULT 0, created INTEGER NOT NULL)`,
@@ -17,6 +18,7 @@ export async function ensureSchema(env) {
   for (const t of TABLES) await env.DB.prepare(t).run();
   const n = await env.DB.prepare('SELECT COUNT(*) AS c FROM docs').first();
   if (!n || !n.c) { const now = Date.now(); for (const [id, sort, data] of SEED) { const j = JSON.stringify(data); await env.DB.prepare('INSERT INTO docs (id, kind, sort, draft, live, del, created, updated, by) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)').bind(id, id.split(':').slice(0, 2).join(':'), sort, j, j, now, now, 'system').run(); } }
+  await runUpgrades(env);
   done = true;
 }
 export const parse = s => { try { return JSON.parse(s); } catch (e) { return null; } };

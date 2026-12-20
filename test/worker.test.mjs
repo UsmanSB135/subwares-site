@@ -103,4 +103,18 @@ r = await call('', 'POST', '/api/auth/forgot', { email: 'o@x.com' }, { ip: '7.7.
 r = await call('', 'POST', '/api/auth/reset', { token: tok, password: 'newpassword1' }); ok(r.s === 200, 'reset password');
 r = await call('', 'POST', '/api/auth/reset', { token: tok, password: 'another123' }); ok(r.s === 400, 'reset link single use');
 r = await call('o3', 'POST', '/api/auth/login', { email: 'o@x.com', password: 'newpassword1' }); ok(r.s === 200, 'login with new password');
+
+// ---- upgrade + learn + book
+r = await call('', 'GET', '/learn'); ok(r.s === 200 && r.t.includes('learn.subwares.com') && r.t.includes('School of Embedded Systems') && r.t.includes('id="teach"'), 'learn page full');
+r = await call('', 'GET', '/book'); ok(r.s === 200 && r.t.includes('/api/book'), 'book page');
+r = await call('', 'GET', '/products'); ok(r.t.includes('Subwares Learning Portal'), 'learn listed as product');
+r = await call('', 'GET', '/p/privacy'); ok(r.s === 200, 'privacy page'); r = await call('', 'GET', '/p/terms'); ok(r.s === 200, 'terms page');
+r = await call('', 'GET', '/'); ok(r.t.includes('#1E88D8') || r.t.includes('#1e88d8'), 'new blue theme applied'); ok(r.t.includes('class="ld"') || r.t.includes('class="ld '), 'loader present');
+r = await call('', 'POST', '/api/book', { name: '', email: 'bad' }); ok(r.s === 400, 'book validates');
+const m0 = mails.length;
+r = await call('', 'POST', '/api/book', { name: 'Ada', email: 'ada@x.com', phone: '08011111111', message: 'Need a website for my shop', service: '', ip: '' }, { ip: '7.7.7.7' }); ok(r.s === 200, 'book accepted', r.j);
+ok(mails.length > m0, 'book emails sent');
+r = await call('', 'POST', '/api/contact', { name: 'Tutor', email: 't@x.com', message: 'I can teach electronics well', kind: 'teach', ip: '' }, { ip: '8.8.8.8' }); ok(r.s === 200, 'teach application accepted', r.j);
+r = await call('o', 'GET', '/api/admin/docs'); ok(r.j.docs.some(d => d.id === 'page:custom:privacy'), 'privacy doc in admin'); ok(r.j.docs.filter(d => d.id === 'page:learn').length === 1, 'single learn doc');
+r = await call('', 'GET', '/brand/logo.jpg'); ok(r.s === 200, 'brand asset route');
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED'); process.exit(fail ? 1 : 0);

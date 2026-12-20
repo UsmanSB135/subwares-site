@@ -43,9 +43,10 @@ export async function route(req, env) {
   if (url.pathname === '/admin') return Response.redirect(url.origin + '/admin/', 302);
   if (url.pathname.startsWith('/admin/')) return env.ASSETS.fetch(req);
   if (p.startsWith('/media/')) return media(env, p.slice(7));
+  if (p.startsWith('/brand/')) return env.ASSETS.fetch(req);
   if (p === '/robots.txt') return new Response('User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /api/\nSitemap: ' + url.origin + '/sitemap.xml\n', { headers: { 'content-type': 'text/plain' } });
   if (p === '/sitemap.xml') {
-    const s = await loadSite(env, false), paths = ['/', '/services', '/products', '/projects', '/learn', '/about', '/contact', '/repairs'].concat(s.custom.map(c => '/p/' + c.slug));
+    const s = await loadSite(env, false), paths = ['/', '/services', '/book', '/products', '/projects', '/learn', '/about', '/contact', '/repairs'].concat(s.custom.map(c => '/p/' + c.slug));
     return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + paths.map(x => '<url><loc>' + esc(url.origin + (x === '/' ? '' : x)) + '</loc></url>').join('') + '</urlset>', { headers: { 'content-type': 'application/xml' } });
   }
   if (m !== 'GET' && m !== 'HEAD') return new Response('Method not allowed', { status: 405 });
@@ -55,6 +56,7 @@ export async function route(req, env) {
   let pg, status = 200;
   const key = p === '/' ? 'home' : p.slice(1);
   if (['home', 'services', 'products', 'projects', 'learn', 'about', 'repairs'].includes(key)) pg = pages[key](s, o);
+  else if (key === 'book') pg = pages.book(s, { ...o, service: url.searchParams.get('service') || '' });
   else if (key === 'contact') pg = pages.contact(s, { ...o, topic: url.searchParams.get('topic') || '' });
   else if (key === 'track') {
     const code = str(url.searchParams.get('code'), 20).toUpperCase().trim(), phone = str(url.searchParams.get('phone'), 30).replace(/\s/g, ''); let job = null;
@@ -85,6 +87,7 @@ async function api(req, env, url, p, m) {
   const A = p.slice(5);
   // ---- public ----
   if (A === 'contact' && m === 'POST') return contact(req, env);
+  if (A === 'book' && m === 'POST') return bookService(req, env);
   if (A === 'repair' && m === 'POST') return bookRepair(req, env);
   if (A === 'auth/state' && m === 'GET') { const n = await env.DB.prepare('SELECT COUNT(*) c FROM users').first(); return J({ needsSetup: !n.c, mail: !!(env.RESEND_API_KEY && env.MAIL_FROM) }); }
   if (A.startsWith('auth/')) return auth(req, env, A.slice(5), m);
@@ -145,10 +148,28 @@ async function contact(req, env) {
   if (await hit(env, 'form:' + ip(req), 8, 3600000)) return bad('Too many messages. Please try again later.', 429);
   const name = str(b.name, 100).trim(), em = low(b.email), msg = str(b.message, 4000).trim();
   if (!name || !email(em) || msg.length < 5) return bad('Please enter your name, a valid email and a message.');
-  const id = rid('q_'), product = str(b.product, 80), kind = ['quote', 'support', 'learn', 'other'].includes(b.kind) ? b.kind : 'other', subject = str(b.subject, 150).trim();
+  const id = rid('q_'), product = str(b.product, 80), kind = ['quote', 'support', 'learn', 'teach', 'other'].includes(b.kind) ? b.kind : 'other', subject = str(b.subject, 150).trim();
   await env.DB.prepare('INSERT INTO enquiries (id,name,email,phone,product,kind,subject,message,created,ip) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(id, name, em, str(b.phone, 40), product, kind, subject, msg, Date.now(), ip(req)).run();
   const to = await notifyTo(env);
-  if (to) await sendMail(env, to, '[Subwares] ' + (kind === 'support' ? 'Support' : 'New enquiry') + ': ' + (subject || name), 'From: ' + name + ' <' + em + '>\nPhone: ' + str(b.phone, 40) + '\nAbout: ' + product + '\nType: ' + kind + '\n\n' + msg);
+  if (to) await sendMail(env, to, '[Subwares] ' + (kind === 'support' ? 'Support' : kind === 'teach' ? 'Instructor application' : 'New enquiry') + ': ' + (subject || name), 'From: ' + name + ' <' + em + '>\nPhone: ' + str(b.phone, 40) + '\nAbout: ' + product + '\nType: ' + kind + '\n\n' + msg);
+  return J({ ok: true });
+}
+
+async function bookService(req, env) {
+  const b = await body(req); if (b.website) return J({ ok: true });
+  if (await hit(env, 'form:' + ip(req), 8, 3600000)) return bad('Too many requests. Please try again later.', 429);
+  const name = str(b.name, 100).trim(), em = low(b.email), phone = str(b.phone, 40).trim(), msg = str(b.message, 3000).trim();
+  if (!name || !email(em) || phone.length < 6 || msg.length < 5) return bad('Please enter your name, a valid email, your phone number and what you need.');
+  const s = await loadSite(env, false), sv = (s.items.service || []).find(x => x.id === str(b.service, 80)), svc = sv ? sv.title : 'Not sure, wants advice';
+  const pick = (v, list, d) => list.includes(String(v)) ? String(v) : d;
+  const contactVia = pick(b.contact, ['WhatsApp', 'Phone call', 'Email'], 'WhatsApp'), mode = pick(b.mode, ['Either, advise me', 'At your office', 'At my place', 'Remotely'], 'Either, advise me');
+  const budget = pick(b.budget, ['Under NGN 100,000', 'NGN 100,000 to 500,000', 'NGN 500,000 to 2,000,000', 'Above NGN 2,000,000'], 'Not given'), date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? b.date : 'Not given';
+  const full = 'Service: ' + svc + '\nContact by: ' + contactVia + '\nPreferred date: ' + date + '\nWork location: ' + mode + '\nBudget: ' + budget + '\n\n' + msg;
+  const id = rid('q_');
+  await env.DB.prepare('INSERT INTO enquiries (id,name,email,phone,product,kind,subject,message,created,ip) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(id, name, em, phone, sv ? sv.id : '', 'book', ('Booking: ' + svc).slice(0, 150), full, Date.now(), ip(req)).run();
+  await sendMail(env, em, 'We received your booking request', 'Hello ' + name.split(' ')[0] + ',\n\nThank you for contacting Subwares Solutions. We received your booking request for: ' + svc + '.\nWe will contact you by ' + contactVia + ' to confirm the details and the price before any work starts.\n\nThis message is a confirmation that we received your request. It is not a payment request.\n\nSubwares Solutions');
+  const to = await notifyTo(env);
+  if (to) await sendMail(env, to, '[Subwares] New booking: ' + svc, 'From: ' + name + ' <' + em + '>\nPhone: ' + phone + '\n\n' + full);
   return J({ ok: true });
 }
 
