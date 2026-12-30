@@ -56,8 +56,15 @@ async function change(env, id, fn) {
 }
 export async function runUpgrades(env) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)').run();
-  const cur = await env.DB.prepare("SELECT v FROM meta WHERE k='upgrade'").first();
-  if (cur && +cur.v >= 1) return;
+  const cur = await env.DB.prepare("SELECT v FROM meta WHERE k='upgrade'").first(), ver = cur ? +cur.v : 0;
+  if (ver >= 2) return;
+  if (ver < 1) await upgrade1(env);
+  await change(env, 'cfg:nav', d => { if (!/\|\s*\/shop\s*(\n|$)/.test(String(d.items || ''))) { const l = String(d.items || '').split('\n'), i = l.findIndex(x => /\|\s*\/products\s*$/.test(x)); l.splice(i >= 0 ? i + 1 : 1, 0, 'Shop | /shop'); d.items = l.join('\n'); } });
+  await change(env, 'cfg:site', d => { if (!d.rc) d.rc = 'RC 10094970'; });
+  await fill(env, 'page:home', { shopTitle: 'Computers, laptops and devices', shopText: 'Shop new, refurbished and used laptops, desktops, printers, monitors and accessories. Pay securely with Paystack or on delivery, and get a stamped digital receipt. Have a device to sell? Create a seller account and list it for free.' });
+  await env.DB.prepare("INSERT INTO meta (k, v) VALUES ('upgrade', '2') ON CONFLICT(k) DO UPDATE SET v='2'").run();
+}
+async function upgrade1(env) {
   await change(env, 'page:learn', d => { if (d.title === 'Learn') d.title = LEARN.title; if (d.intro === 'Practical courses and tutorials from people who build and fix this technology every day.') d.intro = LEARN.intro; });
   await fill(env, 'page:learn', LEARN);
   await fill(env, 'page:book', { title: 'Book a service', intro: 'Tell us what you need and when. We will confirm the details and the price with you before any work starts.', seoTitle: '', seoDesc: '' });
@@ -69,5 +76,4 @@ export async function runUpgrades(env) {
   await addDoc(env, 'page:custom:terms', 91, { title: 'Terms of service', slug: 'terms', body: TERMS, hidden: false, seoTitle: '', seoDesc: '' });
   const tm = await env.DB.prepare("SELECT COUNT(*) c FROM docs WHERE kind='item:team' AND del=0").first();
   if (!tm || !tm.c) await addDoc(env, 'item:team:ceo', 1, { name: 'Usman Sultan Bukar', role: 'Chief Executive Officer', bio: 'Leads Subwares Solutions and its learning branch.', photo: '' });
-  await env.DB.prepare("INSERT INTO meta (k, v) VALUES ('upgrade', '1') ON CONFLICT(k) DO UPDATE SET v='1'").run();
 }

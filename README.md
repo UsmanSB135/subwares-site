@@ -22,6 +22,14 @@ Database: Cloudflare D1 only. No Supabase, no R2. Email: Resend.
 
 Tables are created and filled with starter content automatically on the first visit.
 
+## Shop (subwares.com/shop)
+Sells computers and related devices. Buyers need no account. Sellers register at /shop/sell and list devices; you approve them in the dashboard under Shop.
+- Card payments use Paystack. In Cloudflare (Workers & Pages > subwares-home > Settings > Variables and Secrets) add the secret `PAYSTACK_SECRET_KEY`. Do not put it in the code.
+- No webhook is required (Paystack allows only one per account, and the learning portal may already use it). Payments are verified with Paystack when the buyer returns or opens the order page. If you ever want it, `/api/shop/webhook` exists.
+- Dashboard > Shop settings: upload the signature (white background is removed), set the signatory title, delivery fee and pay on delivery.
+- Receipts: buyers download a PDF with the Subwares stamp, signature and a QR code. Pay on delivery orders get the stamped receipt after you press Mark paid.
+- Money collected through Paystack goes to your Paystack account; pay sellers out yourself.
+
 ## Roles
 owner: everything, users, custom CSS. admin: edit and publish. editor: save drafts only.
 

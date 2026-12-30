@@ -2,25 +2,17 @@ import { J, bad, DAY, rid, low, str, esc, randCode, okPw, newSalt, hashPw, sha25
 import { SCHEMAS, kindOf, schemaOf, clean } from './schema.js';
 import { ensureSchema, parse, loadSite, newId } from './db.js';
 import { layout, pages } from './render.js';
+import { hit, blocked, ip } from './limits.js';
+import { shopPage, shopApi, shopAdmin, latestItems } from './shop.js';
 
 const ROLES = ['owner', 'admin', 'editor'];
 const REPAIR_STATUS = ['received', 'diagnosing', 'awaiting', 'repairing', 'ready', 'collected'];
 const REPAIR_LABEL = { received: 'Received', diagnosing: 'Diagnosing', awaiting: 'Waiting for your approval', repairing: 'Being repaired', ready: 'Ready for collection', collected: 'Collected' };
 const MEDIA_MAX = 700 * 1024;
 const MIMES = { 'image/png': 1, 'image/jpeg': 1, 'image/webp': 1, 'image/gif': 1 };
-const ip = req => req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || 'local';
 const html = (b, s = 200, h = {}) => new Response(b, { status: s, headers: { 'content-type': 'text/html; charset=utf-8', ...h } });
 const cookie = (v, secs) => 'sw=' + v + '; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=' + secs;
 const email = e => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e || '');
-
-// Counts attempts per key inside a time window. Returns true when the limit is passed.
-async function hit(env, key, max, win) {
-  const now = Date.now(); let r = await env.DB.prepare('SELECT n, until FROM fails WHERE k=?').bind(key).first();
-  if (!r || r.until < now) r = { n: 0, until: now + win };
-  r.n++; await env.DB.prepare('INSERT OR REPLACE INTO fails (k, n, until) VALUES (?, ?, ?)').bind(key, r.n, r.until).run();
-  return r.n > max;
-}
-const blocked = async (env, key, max) => { const r = await env.DB.prepare('SELECT n, until FROM fails WHERE k=?').bind(key).first(); return !!(r && r.until > Date.now() && r.n >= max); };
 
 async function who(env, req) {
   const m = /(?:^|;\s*)sw=([^;]+)/.exec(req.headers.get('cookie') || ''); if (!m) return null;
@@ -43,10 +35,10 @@ export async function route(req, env) {
   if (url.pathname === '/admin') return Response.redirect(url.origin + '/admin/', 302);
   if (url.pathname.startsWith('/admin/')) return env.ASSETS.fetch(req);
   if (p.startsWith('/media/')) return media(env, p.slice(7));
-  if (p.startsWith('/brand/')) return env.ASSETS.fetch(req);
+  if (p.startsWith('/brand/') || p.startsWith('/shop-static/')) return env.ASSETS.fetch(req);
   if (p === '/robots.txt') return new Response('User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /api/\nSitemap: ' + url.origin + '/sitemap.xml\n', { headers: { 'content-type': 'text/plain' } });
   if (p === '/sitemap.xml') {
-    const s = await loadSite(env, false), paths = ['/', '/services', '/book', '/products', '/projects', '/learn', '/about', '/contact', '/repairs'].concat(s.custom.map(c => '/p/' + c.slug));
+    const s = await loadSite(env, false), paths = ['/', '/services', '/book', '/products', '/shop', '/projects', '/learn', '/about', '/contact', '/repairs'].concat(s.custom.map(c => '/p/' + c.slug)).concat(((await env.DB.prepare("SELECT id FROM shop_items WHERE status='live' AND qty>0 LIMIT 500").all()).results || []).map(r => '/shop/item/' + r.id));
     return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + paths.map(x => '<url><loc>' + esc(url.origin + (x === '/' ? '' : x)) + '</loc></url>').join('') + '</urlset>', { headers: { 'content-type': 'application/xml' } });
   }
   if (m !== 'GET' && m !== 'HEAD') return new Response('Method not allowed', { status: 405 });
@@ -55,6 +47,8 @@ export async function route(req, env) {
   const s = await loadSite(env, preview), o = { origin: url.origin, preview };
   let pg, status = 200;
   const key = p === '/' ? 'home' : p.slice(1);
+  if (key === 'shop' || key.startsWith('shop/')) return shopPage(req, env, url, p, s, o);
+  if (key === 'home') o.shopItems = await latestItems(env, 4);
   if (['home', 'services', 'products', 'projects', 'learn', 'about', 'repairs'].includes(key)) pg = pages[key](s, o);
   else if (key === 'book') pg = pages.book(s, { ...o, service: url.searchParams.get('service') || '' });
   else if (key === 'contact') pg = pages.contact(s, { ...o, topic: url.searchParams.get('topic') || '' });
@@ -91,6 +85,7 @@ async function api(req, env, url, p, m) {
   if (A === 'repair' && m === 'POST') return bookRepair(req, env);
   if (A === 'auth/state' && m === 'GET') { const n = await env.DB.prepare('SELECT COUNT(*) c FROM users').first(); return J({ needsSetup: !n.c, mail: !!(env.RESEND_API_KEY && env.MAIL_FROM) }); }
   if (A.startsWith('auth/')) return auth(req, env, A.slice(5), m);
+  if (A.startsWith('shop/')) return shopApi(req, env, A.slice(5), m);
   // ---- admin ----
   if (!A.startsWith('admin/')) return bad('Not found', 404);
   const u = await who(env, req); if (!u) return bad('Please sign in.', 401);
@@ -192,6 +187,7 @@ const dirtyRows = async env => ((await env.DB.prepare('SELECT id, kind, sort, dr
 
 async function admin(req, env, url, a, m, u) {
   const b = m === 'GET' ? {} : await body(req), now = Date.now();
+  if (a.startsWith('shop/')) { if (u.role === 'editor') return bad('Shop management is for the owner and admins.', 403); const r = await shopAdmin(req, env, a, m, u, b); if (r) return r; }
   if (a === 'me') return J({ user: { email: u.email, name: u.name, role: u.role }, canPublish: canPublish(u) });
   if (a === 'schema') return J({ schemas: SCHEMAS });
   if (a === 'stats') {

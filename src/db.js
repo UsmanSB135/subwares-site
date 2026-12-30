@@ -10,7 +10,12 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, name TEXT, mime TEXT, size INTEGER, alt TEXT, data TEXT, created INTEGER, by TEXT)`,
   `CREATE TABLE IF NOT EXISTS enquiries (id TEXT PRIMARY KEY, name TEXT, email TEXT, phone TEXT, product TEXT, kind TEXT, subject TEXT, message TEXT, status TEXT DEFAULT 'new', created INTEGER, ip TEXT)`,
   `CREATE TABLE IF NOT EXISTS repairs (code TEXT PRIMARY KEY, name TEXT, phone TEXT, email TEXT, device TEXT, issue TEXT, status TEXT DEFAULT 'received', public_note TEXT, internal_note TEXT, created INTEGER, updated INTEGER)`,
-  `CREATE TABLE IF NOT EXISTS fails (k TEXT PRIMARY KEY, n INTEGER, until INTEGER)`
+  `CREATE TABLE IF NOT EXISTS fails (k TEXT PRIMARY KEY, n INTEGER, until INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)`,
+  `CREATE TABLE IF NOT EXISTS sellers (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT, phone TEXT, pass_hash TEXT NOT NULL, salt TEXT NOT NULL, disabled INTEGER DEFAULT 0, created INTEGER, last_login INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS shop_items (id TEXT PRIMARY KEY, seller_id TEXT, title TEXT, cat TEXT, brand TEXT, cond TEXT, price INTEGER, qty INTEGER, descr TEXT, specs TEXT, images TEXT, status TEXT, featured INTEGER DEFAULT 0, created INTEGER, updated INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS shop_items_s ON shop_items (status, cat)`,
+  `CREATE TABLE IF NOT EXISTS orders (code TEXT PRIMARY KEY, status TEXT, method TEXT, ref TEXT, subtotal INTEGER, delivery INTEGER, total INTEGER, name TEXT, email TEXT, phone TEXT, address TEXT, city TEXT, state TEXT, note TEXT, items TEXT, created INTEGER, paid_at INTEGER, updated INTEGER, ip TEXT, admin_note TEXT, taken INTEGER DEFAULT 0)`
 ];
 let done = false;
 export async function ensureSchema(env) {
